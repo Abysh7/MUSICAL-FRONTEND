@@ -14,12 +14,14 @@ import {
   Grid,
   Card,
   CardContent,
-  Alert
+  Alert,
+  Chip,
+  Stack
 } from '@mui/material';
-import { Add, Logout } from '@mui/icons-material';
+import { Add, Logout, AccessTime } from '@mui/icons-material';
 
 export default function ArtistDashboard() {
-  const { user, token } = useSelector(state => state.auth);
+  const { user, token } = useSelector(state => state.auth); // ← Para MOSTRAR datos (user.name)
   const dispatch = useDispatch();
   const router = useRouter();
   
@@ -27,7 +29,8 @@ export default function ArtistDashboard() {
     title: '',
     album: '',
     genre: '',
-    duration: ''
+    minutes: '',
+    seconds: ''
   });
 
   const [songs, setSongs] = useState([]);
@@ -42,19 +45,23 @@ export default function ArtistDashboard() {
     }
   }, [isAuthenticated, user, router]);
 
+  // ✅ HÍBRIDO SEGURO: localStorage para PETICIONES HTTP
   const fetchSongs = async () => {
-    if (!token) {
-      console.log('No hay token disponible');
-      return;
-    }
-
     try {
-      const response = await axios.get('http://localhost:8080/api/songs', {
+      // SEGURO: localStorage es INSTANTÁNEO aunque Redux tarde
+      const localToken = localStorage.getItem('token'); 
+
+      if (!localToken) {
+        console.log('No hay token en localStorage');
+        return;
+      }
+
+      const response = await axios.get('http://localhost:8000/api/songs', {
         headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
+          Authorization: `Bearer ${localToken}` // ← LOCALSTORAGE para peticiones
         }
       });
+
       setSongs(response.data);
     } catch (error) {
       console.error('Error cargando canciones:', error);
@@ -65,61 +72,59 @@ export default function ArtistDashboard() {
   };
 
   useEffect(() => {
-    if (token && user?.role === 'artist') {
-      fetchSongs();
-    }
-  }, [token, user]);
+    fetchSongs();
+  }, []);
 
   const handleLogout = () => {
     dispatch(logout());
     router.push('/');
   };
 
+  const formatTime = (seconds) => {
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = seconds % 60;
+    return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     
-    if (!songData.title || !songData.album || !songData.genre || !songData.duration) {
-      setMessage('Por favor completa todos los campos');
+    const totalDuration = (parseInt(songData.minutes || 0) * 60) + parseInt(songData.seconds || 0);
+
+    if (!songData.title || !songData.album || !songData.genre || totalDuration <= 0) {
+      setMessage('Por favor completa todos los campos y verifica la duración');
       setLoading(false);
       return;
     }
 
-    if (!token) {
-      setMessage('Error: No hay token de autenticación. Por favor, vuelve a iniciar sesión.');
+    // ✅ HÍBRIDO SEGURO: localStorage para PETICIONES HTTP
+    const localToken = localStorage.getItem('token');
+
+    if (!localToken) {
+      setMessage('Error: Sesión expirada. Recarga la página.');
       setLoading(false);
       return;
     }
-
-    // ✅ DEBUG: Verificar datos antes de enviar
-    console.log('Token:', token);
-    console.log('User:', user);
-    console.log('Request data:', {
-      title: songData.title,
-      artist: user?.name,
-      genre: songData.genre,
-      duration: parseInt(songData.duration),
-      albumName: songData.album // ✅ CORREGIDO: albumName
-    });
 
     try {
-      const response = await axios.post('http://localhost:8080/api/songs/create', 
+      const response = await axios.post('http://localhost:8000/api/songs', 
         {
           title: songData.title,
-          artist: user?.name,
+          artist: user?.name, // ← REDUX para mostrar datos
           genre: songData.genre,
-          duration: parseInt(songData.duration),
-          albumName: songData.albumName
+          duration: totalDuration,
+          album: songData.album
         }, 
         {
           headers: {
-            'Authorization': `Bearer ${token}`,
+            'Authorization': `Bearer ${localToken}`, // ← LOCALSTORAGE para peticiones
             'Content-Type': 'application/json'
           }
         }
       );
 
-      setMessage('¡Canción agregada exitosamente al backend!');
+      setMessage('¡Canción agregada exitosamente!');
       
       fetchSongs();
       
@@ -127,7 +132,8 @@ export default function ArtistDashboard() {
         title: '',
         album: '',
         genre: '',
-        duration: ''
+        minutes: '',
+        seconds: ''
       });
 
     } catch (error) {
@@ -139,7 +145,7 @@ export default function ArtistDashboard() {
       } else if (error.response?.status === 403) {
         errorMessage = 'No tienes permisos para agregar canciones. Verifica que seas artista.';
       } else if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
+        errorMessage = String(error.response.data.message);
       } else if (error.message) {
         errorMessage = error.message;
       }
@@ -175,13 +181,8 @@ export default function ArtistDashboard() {
             Dashboard del Artista
           </Typography>
           <Typography variant="h6" color="text.secondary">
-            Bienvenido, {user?.name}!
+            Bienvenido, {user?.name}! {/* ← REDUX para mostrar datos */}
           </Typography>
-          {token && (
-            <Typography variant="caption" color="primary">
-              Token disponible ✓
-            </Typography>
-          )}
         </Box>
         <Button
           variant="outlined"
@@ -203,12 +204,12 @@ export default function ArtistDashboard() {
             {message && (
               <Alert 
                 severity={
-                  message.includes('exitosa') ? 'success' : 
-                  message.includes('Error') ? 'error' : 'info'
+                  String(message).includes('exitosa') ? 'success' : 
+                  String(message).includes('Error') ? 'error' : 'info'
                 } 
                 sx={{ mb: 2 }}
               >
-                {message}
+                {String(message)}
               </Alert>
             )}
 
@@ -243,17 +244,31 @@ export default function ArtistDashboard() {
                 required
               />
               
-              <TextField
-                label="Duración (segundos)"
-                name="duration"
-                type="number"
-                value={songData.duration}
-                onChange={handleInputChange}
-                fullWidth
-                margin="normal"
-                required
-                inputProps={{ min: 1 }}
-              />
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 2, mb: 1 }}>
+                Duración:
+              </Typography>
+              <Stack direction="row" spacing={2}>
+                <TextField
+                  label="Minutos"
+                  name="minutes"
+                  type="number"
+                  value={songData.minutes}
+                  onChange={handleInputChange}
+                  fullWidth
+                  required
+                  inputProps={{ min: 0 }}
+                />
+                <TextField
+                  label="Segundos"
+                  name="seconds"
+                  type="number"
+                  value={songData.seconds}
+                  onChange={handleInputChange}
+                  fullWidth
+                  required
+                  inputProps={{ min: 0, max: 59 }}
+                />
+              </Stack>
 
               <Button
                 type="submit"
@@ -262,16 +277,10 @@ export default function ArtistDashboard() {
                 fullWidth
                 sx={{ mt: 3 }}
                 size="large"
-                disabled={loading || !token}
+                disabled={loading}
               >
                 {loading ? 'Agregando...' : 'Agregar Canción'}
               </Button>
-
-              {!token && (
-                <Alert severity="warning" sx={{ mt: 2 }}>
-                  No hay token de autenticación disponible
-                </Alert>
-              )}
             </form>
           </Paper>
         </Grid>
@@ -284,7 +293,7 @@ export default function ArtistDashboard() {
             
             {songs.length === 0 ? (
               <Typography color="text.secondary" align="center" sx={{ py: 4 }}>
-                {token ? 'Aún no has agregado canciones' : 'Cargando...'}
+                Aún no has agregado canciones
               </Typography>
             ) : (
               <Box sx={{ maxHeight: 400, overflow: 'auto' }}>
@@ -294,15 +303,23 @@ export default function ArtistDashboard() {
                       <Typography variant="h6" component="h3">
                         {song.title}
                       </Typography>
-                      <Typography color="text.secondary">
-                        Álbum: {song.album}
-                      </Typography>
-                      <Typography color="text.secondary">
-                        Género: {song.genre}
-                      </Typography>
-                      <Typography color="text.secondary">
-                        Duración: {song.duration} segundos
-                      </Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                        <Typography color="text.secondary">
+                          Álbum: {song.album}
+                        </Typography>
+                        <Chip 
+                          label={song.genre} 
+                          size="small" 
+                          variant="outlined" 
+                          color="primary"
+                        />
+                      </Box>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <AccessTime fontSize="small" color="action" />
+                        <Typography color="text.secondary">
+                          Duración: {formatTime(song.duration)}
+                        </Typography>
+                      </Box>
                       <Typography color="text.secondary" variant="caption">
                         Artista: {song.artist}
                       </Typography>

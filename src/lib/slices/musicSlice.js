@@ -1,12 +1,70 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import axios from 'axios';
 
+// ✅ NUEVO: Async Thunk para BÚSQUEDA AVANZADA
+export const searchSongsAdvanced = createAsyncThunk(
+  'music/searchSongsAdvanced',
+  async ({ search, token }, { rejectWithValue }) => {
+    try {
+      const response = await axios.get('http://localhost:8000/api/songs/search', {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        params: { q: search }
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || 'Error buscando canciones');
+    }
+  }
+);
+
+// ✅ NUEVO: Async Thunk para obtener álbumes de artista
+export const fetchArtistAlbums = createAsyncThunk(
+  'music/fetchArtistAlbums',
+  async ({ artistName, token }, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(`http://localhost:8000/api/artist/${encodeURIComponent(artistName)}/albums`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      return { artistName, albums: response.data };
+    } catch (error) {
+      return rejectWithValue(error.response?.data || 'Error cargando álbumes del artista');
+    }
+  }
+);
+
+// ✅ NUEVO: Async Thunk para obtener canciones de álbum
+export const fetchAlbumSongs = createAsyncThunk(
+  'music/fetchAlbumSongs',
+  async ({ artistName, albumName, token }, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(
+        `http://localhost:8000/api/artist/${encodeURIComponent(artistName)}/album/${encodeURIComponent(albumName)}/songs`, 
+        {
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          }
+        }
+      );
+      return { artistName, albumName, songs: response.data };
+    } catch (error) {
+      return rejectWithValue(error.response?.data || 'Error cargando canciones del álbum');
+    }
+  }
+);
+
 // ✅ Async Thunk para buscar canciones con filtro backend
 export const searchSongs = createAsyncThunk(
   'music/searchSongs',
   async ({ search, token }, { rejectWithValue }) => {
     try {
-      const response = await axios.get('http://localhost:8080/api/songs', {
+      const response = await axios.get('http://localhost:8000/api/songs', {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
@@ -25,7 +83,7 @@ export const fetchAllSongs = createAsyncThunk(
   'music/fetchAllSongs',
   async (token, { rejectWithValue }) => {
     try {
-      const response = await axios.get('http://localhost:8080/api/songs', {
+      const response = await axios.get('http://localhost:8000/api/songs', {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
@@ -43,7 +101,7 @@ export const fetchAlbums = createAsyncThunk(
   'music/fetchAlbums',
   async (token, { rejectWithValue }) => {
     try {
-      const response = await axios.get('http://localhost:8080/api/albums', {
+      const response = await axios.get('http://localhost:8000/api/albums', {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
@@ -56,13 +114,13 @@ export const fetchAlbums = createAsyncThunk(
   }
 );
 
-// ✅ NUEVO: Async Thunk para agregar favorito AL BACKEND
+// ✅ Async Thunk para agregar favorito AL BACKEND
 export const addFavoriteToBackend = createAsyncThunk(
   'music/addFavoriteToBackend',
   async ({ songId, token }, { rejectWithValue }) => {
     try {
       const response = await axios.post(
-        `http://localhost:8080/api/user/favorites/${songId}`,
+        `http://localhost:8000/api/user/favorites/${songId}`,
         {},
         {
           headers: {
@@ -78,13 +136,13 @@ export const addFavoriteToBackend = createAsyncThunk(
   }
 );
 
-// ✅ NUEVO: Async Thunk para quitar favorito DEL BACKEND
+// ✅ Async Thunk para quitar favorito DEL BACKEND
 export const removeFavoriteFromBackend = createAsyncThunk(
   'music/removeFavoriteFromBackend',
   async ({ songId, token }, { rejectWithValue }) => {
     try {
       const response = await axios.delete(
-        `http://localhost:8080/api/user/favorites/${songId}`,
+        `http://localhost:8000/api/user/favorites/${songId}`,
         {
           headers: {
             'Authorization': `Bearer ${token}`,
@@ -99,13 +157,13 @@ export const removeFavoriteFromBackend = createAsyncThunk(
   }
 );
 
-// ✅ NUEVO: Async Thunk para cargar favoritos DEL BACKEND
+// ✅ Async Thunk para cargar favoritos DEL BACKEND
 export const fetchFavoritesFromBackend = createAsyncThunk(
   'music/fetchFavoritesFromBackend',
   async (token, { rejectWithValue }) => {
     try {
       const response = await axios.get(
-        'http://localhost:8080/api/user/favorites',
+        'http://localhost:8000/api/user/favorites',
         {
           headers: {
             'Authorization': `Bearer ${token}`,
@@ -131,7 +189,12 @@ const musicSlice = createSlice({
     loading: false,
     error: null,
     searchResults: [],
-    userFavorites: [] // ← Lista de favoritos
+    userFavorites: [],
+    // ✅ NUEVOS ESTADOS para búsqueda avanzada
+    artistAlbums: [],
+    albumSongs: [],
+    currentArtist: null,
+    currentAlbum: null
   },
   reducers: {
     // 🔄 Acciones síncronas
@@ -164,11 +227,29 @@ const musicSlice = createSlice({
     },
     clearSearch: (state) => {
       state.searchResults = [];
+    },
+    
+    // ✅ NUEVO: Limpiar búsqueda de artista/álbum
+    clearArtistSearch: (state) => {
+      state.artistAlbums = [];
+      state.albumSongs = [];
+      state.currentArtist = null;
+      state.currentAlbum = null;
+    },
+    
+    // ✅ NUEVO: Setear artista actual
+    setCurrentArtist: (state, action) => {
+      state.currentArtist = action.payload;
+    },
+    
+    // ✅ NUEVO: Setear álbum actual  
+    setCurrentAlbum: (state, action) => {
+      state.currentAlbum = action.payload;
     }
   },
   extraReducers: (builder) => {
     builder
-      // ✅ Búsqueda de canciones
+      // ✅ Búsqueda de canciones (original)
       .addCase(searchSongs.pending, (state) => {
         state.loading = true;
         state.error = null;
@@ -179,6 +260,50 @@ const musicSlice = createSlice({
         state.searchResults = action.payload;
       })
       .addCase(searchSongs.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      
+      // ✅ NUEVO: Búsqueda avanzada de canciones
+      .addCase(searchSongsAdvanced.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(searchSongsAdvanced.fulfilled, (state, action) => {
+        state.loading = false;
+        state.searchResults = action.payload;
+      })
+      .addCase(searchSongsAdvanced.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      
+      // ✅ NUEVO: Obtener álbumes de artista
+      .addCase(fetchArtistAlbums.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(fetchArtistAlbums.fulfilled, (state, action) => {
+        state.loading = false;
+        state.artistAlbums = action.payload.albums;
+        state.currentArtist = action.payload.artistName;
+      })
+      .addCase(fetchArtistAlbums.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      
+      // ✅ NUEVO: Obtener canciones de álbum
+      .addCase(fetchAlbumSongs.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(fetchAlbumSongs.fulfilled, (state, action) => {
+        state.loading = false;
+        state.albumSongs = action.payload.songs;
+        state.currentAlbum = action.payload.albumName;
+      })
+      .addCase(fetchAlbumSongs.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
       })
@@ -210,12 +335,12 @@ const musicSlice = createSlice({
         state.error = action.payload;
       })
       
-      // ✅ NUEVO: Cargar favoritos del backend
+      // ✅ Cargar favoritos del backend
       .addCase(fetchFavoritesFromBackend.fulfilled, (state, action) => {
-        state.userFavorites = action.payload; // ← Favoritos REALES del backend
+        state.userFavorites = action.payload;
       })
       
-      // ✅ NUEVO: Manejar errores de favoritos
+      // ✅ Manejar errores de favoritos
       .addCase(addFavoriteToBackend.rejected, (state, action) => {
         state.error = action.payload;
       })
@@ -237,7 +362,10 @@ export const {
   addFavorite,
   removeFavorite,
   clearError,
-  clearSearch
+  clearSearch,
+  clearArtistSearch,
+  setCurrentArtist,
+  setCurrentAlbum
 } = musicSlice.actions;
 
 export default musicSlice.reducer;
