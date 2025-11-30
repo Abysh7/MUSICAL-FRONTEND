@@ -1,6 +1,24 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import axios from 'axios';
 
+// ✅ NUEVO: Async Thunk para CREAR CANCIÓN
+export const createSong = createAsyncThunk(
+  'music/createSong',
+  async ({ songData, token }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post('http://localhost:8000/api/songs', songData, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || 'Error creando canción');
+    }
+  }
+);
+
 // ✅ NUEVO: Async Thunk para BÚSQUEDA AVANZADA
 export const searchSongsAdvanced = createAsyncThunk(
   'music/searchSongsAdvanced',
@@ -249,6 +267,20 @@ const musicSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      // ✅ NUEVO: Crear canción
+      .addCase(createSong.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(createSong.fulfilled, (state, action) => {
+        state.loading = false;
+        state.songs.push(action.payload); // Agrega la nueva canción a la lista
+      })
+      .addCase(createSong.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      
       // ✅ Búsqueda de canciones (original)
       .addCase(searchSongs.pending, (state) => {
         state.loading = true;
